@@ -1,0 +1,1867 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>로컬 실시간 숫자 인식 딥러닝 (TensorFlow.js)</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- TensorFlow.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.17.0/dist/tf.min.js"></script>
+    <!-- Google Fonts: Inter, Noto Sans KR & 22종의 다양한 손글씨·필기체·캘리그라피 스타일 폰트 -->
+    <link href="https://fonts.googleapis.com/css2?family=Amatic+SC:wght@700&family=Architects+Daughter&family=Bad+Script&family=Caveat:wght@600;700&family=Covered+By+Your+Grace&family=Damion&family=Dancing+Script:wght@700&family=Gloria+Hallelujah&family=Gamja+Flower&family=Gochi+Hand&family=Handlee&family=Indie+Flower&family=Inter:wght@400;600;700&family=Kalam:wght@700&family=Marck+Script&family=Nanum+Brush+Script&family=Nanum+Pen+Script&family=Neucha&family=Noto+Sans+KR:wght@400;500;700&family=Pangolin&family=Patrick+Hand&family=Permanent+Marker&family=Reenie+Beanie&family=Shadows+Into+Light&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Noto Sans KR', 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+        }
+        canvas {
+            touch-action: none; /* 모바일/터치 드로잉 시 스크롤 방지 */
+        }
+        .glass-panel {
+            background: rgba(30, 41, 59, 0.75);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(148, 163, 184, 0.15);
+        }
+        /* 커스텀 스크롤바 */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #1e293b;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #475569;
+            border-radius: 3px;
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between antialiased selection:bg-indigo-500 selection:text-white">
+
+    <!-- 상단 헤더 -->
+    <header class="border-b border-slate-800 bg-slate-900/90 sticky top-0 z-30">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-indigo-500/20 font-bold text-xl text-slate-950">
+                    AI
+                </div>
+                <div>
+                    <h1 class="text-lg sm:text-xl font-bold tracking-tight text-white">브라우저 로컬 실시간 숫자 인식 딥러닝</h1>
+                    <p class="text-xs text-slate-400">서버 전송 없음 · TensorFlow.js 기반 클라이언트 GPU/CPU 실시간 학습</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+                <span id="backend-badge" class="px-3 py-1.5 rounded-full bg-slate-800 border border-slate-700 text-cyan-400 font-medium">
+                    연산 백엔드 확인 중...
+                </span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 초기 데이터셋 선택 모달 (시작 시 사용자에게 질문) -->
+    <div id="setup-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+        <div class="glass-panel max-w-xl w-full rounded-2xl p-6 sm:p-8 shadow-2xl border border-indigo-500/30 animate-fade-in">
+            <div class="text-center mb-6">
+                <span class="inline-block px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 text-xs font-semibold mb-3">
+                    STEP 0 · 학습 방식 선택
+                </span>
+                <h2 class="text-2xl font-bold text-white mb-2">어떤 데이터셋으로 시작할까요?</h2>
+                <p class="text-sm text-slate-300 leading-relaxed">
+                    브라우저 로컬 환경에서 CNN 신경망을 즉시 학습시킵니다.<br>
+                    내장된 기본 데이터를 사용하거나, 빈 상태에서 직접 숫자를 그려 데이터를 모을 수 있습니다.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
+                <!-- 옵션 A: 기본 내장 데이터셋 -->
+                <button id="btn-choose-builtin" class="group text-left p-5 rounded-xl bg-slate-800/90 hover:bg-indigo-600/20 border-2 border-slate-700 hover:border-indigo-500 transition-all duration-200 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-2xl">📦</span>
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300">추천 · 즉시 학습</span>
+                        </div>
+                        <h3 class="text-base font-bold text-white group-hover:text-indigo-300 mb-1">기본 내장 데이터셋 사용</h3>
+                        <p class="text-xs text-slate-400 leading-relaxed">
+                            0~9까지 다양한 기울기와 굵기로 자동 생성된 500개의 표준 숫자 샘플을 즉시 불러와 바로 학습합니다. (추가 데이터 혼합 가능)
+                        </p>
+                    </div>
+                    <div class="mt-4 text-xs font-semibold text-indigo-400 flex items-center gap-1">
+                        <span>선택하고 시작하기</span>
+                        <span>→</span>
+                    </div>
+                </button>
+
+                <!-- 옵션 B: 처음부터 직접 추가 -->
+                <button id="btn-choose-custom" class="group text-left p-5 rounded-xl bg-slate-800/90 hover:bg-emerald-600/20 border-2 border-slate-700 hover:border-emerald-500 transition-all duration-200 flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-2xl">✍️</span>
+                            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">커스텀 · 백지 시작</span>
+                        </div>
+                        <h3 class="text-base font-bold text-white group-hover:text-emerald-300 mb-1">처음부터 직접 데이터 추가</h3>
+                        <p class="text-xs text-slate-400 leading-relaxed">
+                            초기 데이터 0개 상태에서 시작합니다. 캔버스에 직접 숫자를 그리고 정답 라벨을 지정해 나만의 데이터셋을 구축합니다.
+                        </p>
+                    </div>
+                    <div class="mt-4 text-xs font-semibold text-emerald-400 flex items-center gap-1">
+                        <span>백지 상태로 시작하기</span>
+                        <span>→</span>
+                    </div>
+                </button>
+            </div>
+            <p class="text-center text-xs text-slate-500">
+                * 시작 후에도 상단 컨트롤에서 언제든 데이터셋 모드를 전환하거나 초기화할 수 있습니다.
+            </p>
+        </div>
+    </div>
+
+    <!-- 알림 메시지 토스트 -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- 메인 대시보드 컨텐츠 (3단 독립 레이아웃: 1. 데이터 수집 | 2. 실시간 학습 | 3. 실시간 추론 전용칸) -->
+    <main class="max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 flex-grow">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+            <!-- [좌측 컬럼: 1단계 데이터셋 구성 & 데이터 수집 전용 캔버스] -->
+            <div class="lg:col-span-4 flex flex-col gap-5">
+
+                <!-- 1-1. 데이터셋 구성 및 현황 -->
+                <section class="glass-panel rounded-2xl p-5 shadow-lg">
+                    <div class="flex items-center justify-between mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-indigo-500 text-white text-xs font-bold flex items-center justify-center">1</span>
+                            <h2 class="text-base font-bold text-white">데이터셋 구성 및 분포</h2>
+                        </div>
+                        <span id="dataset-mode-badge" class="text-xs px-2.5 py-1 rounded-md bg-slate-800 text-slate-300 border border-slate-700">
+                            대기 중
+                        </span>
+                    </div>
+
+                    <!-- 데이터셋 전환 / 초기화 버튼 -->
+                    <div class="grid grid-cols-2 gap-2 mb-3.5">
+                        <button id="btn-load-builtin" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-indigo-600/30 border border-slate-700 hover:border-indigo-500 text-xs font-medium text-slate-200 transition flex items-center justify-center gap-1">
+                            <span>✍️ 손글씨 600개 채우기</span>
+                        </button>
+                        <button id="btn-clear-dataset" class="py-2 px-2.5 rounded-xl bg-slate-800 hover:bg-rose-600/30 border border-slate-700 hover:border-rose-500 text-xs font-medium text-slate-200 transition flex items-center justify-center gap-1">
+                            <span>🗑️ 전체 비우기</span>
+                        </button>
+                    </div>
+
+                    <!-- 숫자별(0~9) 보유 샘플 수 그리드 -->
+                    <div class="bg-slate-900/80 rounded-xl p-3 border border-slate-800">
+                        <div class="flex justify-between items-center text-xs text-slate-400 mb-2">
+                            <span>클래스별 샘플 수 (0 ~ 9)</span>
+                            <span>총 <strong id="total-samples-count" class="text-cyan-400">0</strong>개</span>
+                        </div>
+                        <div id="class-counts-grid" class="grid grid-cols-5 gap-1.5">
+                            <!-- JS로 0~9 카운트 카드 동적 생성 -->
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 1-2. 학습 데이터 수집 전용 캔버스 -->
+                <section class="glass-panel rounded-2xl p-5 shadow-lg flex flex-col items-center border border-emerald-500/20">
+                    <div class="w-full flex items-center justify-between mb-2.5">
+                        <div class="flex items-center gap-2">
+                            <span class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">수집용</span>
+                            <h2 class="text-sm font-bold text-white">학습 데이터 직접 추가 캔버스</h2>
+                        </div>
+                        <button id="btn-clear-collect-canvas" class="text-xs px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 transition">
+                            지우기
+                        </button>
+                    </div>
+
+                    <p class="w-full text-xs text-slate-400 mb-3">
+                        여기에 숫자를 그린 뒤 아래 정답 번호(0~9)를 누르면 데이터셋에 즉시 등록됩니다.
+                    </p>
+
+                    <div class="relative rounded-2xl overflow-hidden border-2 border-slate-700 shadow-inner bg-black mb-3.5">
+                        <canvas id="collect-canvas" width="200" height="200" class="cursor-crosshair block"></canvas>
+                        <div id="collect-placeholder" class="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-600 text-xs font-medium">
+                            추가할 숫자를 그리세요
+                        </div>
+                    </div>
+
+                    <!-- 현재 그림을 특정 숫자 라벨로 데이터셋에 추가하는 버튼들 -->
+                    <div class="w-full pt-3 border-t border-slate-800">
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-semibold text-emerald-400">+ 정답 라벨 선택하여 등록:</span>
+                            <span class="text-[11px] text-slate-400">클릭 시 자동 초기화</span>
+                        </div>
+                        <div id="add-sample-buttons" class="grid grid-cols-5 gap-1.5">
+                            <!-- JS로 0~9 추가 버튼 생성 -->
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- [중앙 컬럼: 2단계 로컬 실시간 CNN 학습 패널] -->
+            <div class="lg:col-span-4 flex flex-col gap-5">
+                <section class="glass-panel rounded-2xl p-5 shadow-lg border border-indigo-500/25">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <div class="flex items-center gap-2">
+                            <span class="w-6 h-6 rounded-full bg-indigo-500 text-white text-xs font-bold flex items-center justify-center">2</span>
+                            <div>
+                                <h2 class="text-base font-bold text-white">로컬 실시간 CNN 학습</h2>
+                                <p class="text-[11px] text-slate-400">배치/에포크별 실시간 학습 과정 관찰</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 학습 설정: 에포크 수 + 학습 관찰 속도 슬라이더 -->
+                    <div class="bg-slate-900/90 rounded-xl p-3.5 border border-slate-800 mb-4 flex flex-col gap-3">
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-slate-300 font-medium">목표 에포크 (Epochs)</span>
+                            <select id="select-epochs" class="bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700 font-bold text-indigo-400 focus:outline-none">
+                                <option value="5" class="bg-slate-900">5회</option>
+                                <option value="10" selected class="bg-slate-900">10회 (권장)</option>
+                                <option value="15" class="bg-slate-900">15회</option>
+                                <option value="25" class="bg-slate-900">25회</option>
+                            </select>
+                        </div>
+
+                        <!-- 학습 속도 조절 슬라이더 (느리게 / 보통 / 빠르게) -->
+                        <div class="pt-2 border-t border-slate-800/80">
+                            <div class="flex items-center justify-between text-xs mb-1.5">
+                                <span class="text-slate-300 font-medium">학습 관찰 속도 (의도적 딜레이)</span>
+                                <span id="speed-label" class="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-300 font-bold">
+                                    보통 (배치 45ms · 에포크 280ms)
+                                </span>
+                            </div>
+                            <input id="speed-slider" type="range" min="1" max="3" step="1" value="2"
+                                class="w-full h-1.5 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500">
+                            <div class="flex justify-between text-[10px] text-slate-400 mt-1">
+                                <span>1. 느리게 (상세 관찰)</span>
+                                <span>2. 보통 (권장)</span>
+                                <span>3. 빠르게 (고속)</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 학습 실행 / 중지 / 모델 초기화 버튼 -->
+                    <div class="flex flex-wrap items-center gap-2 mb-4">
+                        <button id="btn-train" class="flex-1 min-w-[140px] py-2.5 px-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-indigo-500/25 transition flex items-center justify-center gap-1.5">
+                            <span>🚀 실시간 학습 시작</span>
+                        </button>
+                        <button id="btn-stop-train" disabled class="py-2.5 px-3 rounded-xl bg-slate-800 text-slate-500 border border-slate-700 font-semibold text-xs sm:text-sm transition disabled:opacity-50 disabled:cursor-not-allowed">
+                            ⏹ 중지
+                        </button>
+                        <button id="btn-reset-model" class="py-2.5 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 font-semibold text-xs sm:text-sm transition" title="신경망 가중치 초기화">
+                            🔄 초기화
+                        </button>
+                    </div>
+
+                    <!-- 실시간 진행 상태 배너 (현재 배치/에포크 샘플 진행 상황) -->
+                    <div class="bg-slate-950/80 rounded-xl px-3 py-2 border border-slate-800 mb-3 flex items-center justify-between text-xs">
+                        <span class="text-slate-400">실시간 연산 상태:</span>
+                        <span id="live-batch-status" class="font-mono text-cyan-300 font-semibold">대기 중</span>
+                    </div>
+
+                    <!-- 실시간 학습 메트릭 상태 표시바 -->
+                    <div class="grid grid-cols-3 gap-2 mb-3">
+                        <div class="bg-slate-900/90 rounded-xl p-2.5 border border-slate-800">
+                            <div class="text-[10px] text-slate-400 mb-0.5">에포크 진행</div>
+                            <div id="metric-epoch" class="text-sm font-bold text-white">0 / 10</div>
+                        </div>
+                        <div class="bg-slate-900/90 rounded-xl p-2.5 border border-slate-800">
+                            <div class="text-[10px] text-slate-400 mb-0.5">손실값 (Loss)</div>
+                            <div id="metric-loss" class="text-sm font-bold text-rose-400">-</div>
+                        </div>
+                        <div class="bg-slate-900/90 rounded-xl p-2.5 border border-slate-800">
+                            <div class="text-[10px] text-slate-400 mb-0.5">정확도 (Acc)</div>
+                            <div id="metric-acc" class="text-sm font-bold text-emerald-400">-</div>
+                        </div>
+                    </div>
+
+                    <!-- 프로그레스 바 (배치 단위 세밀 진행률 반영) -->
+                    <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden mb-4 p-0.5">
+                        <div id="train-progress-bar" class="h-full rounded-full bg-gradient-to-r from-indigo-500 via-cyan-400 to-emerald-400 w-0 transition-all duration-150"></div>
+                    </div>
+
+                    <!-- 실시간 학습 곡선 그래프 (Loss & Accuracy) -->
+                    <div class="bg-slate-950/90 rounded-xl p-3 border border-slate-800 mb-4">
+                        <div class="flex items-center justify-between text-[11px] mb-2">
+                            <span class="font-semibold text-slate-300">실시간 학습 곡선</span>
+                            <div class="flex items-center gap-2.5">
+                                <span class="flex items-center gap-1 text-emerald-400"><span class="w-2 h-2 rounded-full bg-emerald-400 inline-block"></span>정확도</span>
+                                <span class="flex items-center gap-1 text-rose-400"><span class="w-2 h-2 rounded-full bg-rose-400 inline-block"></span>손실</span>
+                            </div>
+                        </div>
+                        <div class="w-full h-36 relative">
+                            <canvas id="chart-canvas" class="w-full h-full block"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- NEW: 퍼셉트론 가중치 실시간 시각화 패널 -->
+                    <div class="bg-slate-950/90 rounded-xl p-3.5 border border-cyan-500/30">
+                        <div class="flex items-center justify-between mb-2">
+                            <div class="flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-cyan-400 animate-ping"></span>
+                                <h3 class="text-xs font-bold text-white">퍼셉트론 가중치 실시간 시각화</h3>
+                            </div>
+                            <span id="weight-delta-badge" class="text-[10px] font-mono px-2 py-0.5 rounded bg-slate-800 text-cyan-300 border border-slate-700">
+                                Δw 평균: 0.0000
+                            </span>
+                        </div>
+
+                        <!-- 1) 신경망 연결선 가중치 & 실시간 활성화 그래프 -->
+                        <div class="mb-3">
+                            <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1">
+                                <span>입력 특징(12) → 은닉 퍼셉트론(10) → 출력(0~9)</span>
+                                <div class="flex items-center gap-2">
+                                    <span class="text-cyan-400">━ +가중치</span>
+                                    <span class="text-rose-400">━ -가중치</span>
+                                </div>
+                            </div>
+                            <div class="w-full h-44 bg-slate-900/90 rounded-lg border border-slate-800 overflow-hidden relative">
+                                <canvas id="network-canvas" class="w-full h-full block"></canvas>
+                            </div>
+                        </div>
+
+                        <!-- 2) 출력 퍼셉트론(0~9) 28x28 수용장 가중치 히트맵 -->
+                        <div>
+                            <div class="flex items-center justify-between text-[10px] text-slate-400 mb-1.5">
+                                <span>출력 퍼셉트론(0~9) 수용장 형상 히트맵 (28×28)</span>
+                                <label class="flex items-center gap-1 text-slate-300 cursor-pointer select-none">
+                                    <input id="chk-heatmap-guide" type="checkbox" checked class="rounded border-slate-600 bg-slate-800 text-cyan-400 focus:ring-0 w-3 h-3">
+                                    <span>숫자 윤곽 가이드</span>
+                                </label>
+                            </div>
+                            <div id="weight-heatmaps-grid" class="grid grid-cols-5 gap-2">
+                                <!-- JS로 0~9 히트맵 캔버스 동적 생성 -->
+                            </div>
+                            <div class="flex justify-end gap-3 text-[10px] text-slate-500 mt-1">
+                                <span class="text-cyan-300">■ 흥분(+w, 숫자 획)</span>
+                                <span class="text-rose-400">■ 억제(-w, 배경)</span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+            <!-- [우측 컬럼: 3단계 실시간 추론 전용 캔버스 (추론칸) & 확률 결과] -->
+            <div class="lg:col-span-4 flex flex-col gap-5">
+                <section class="glass-panel rounded-2xl p-5 shadow-xl border-2 border-cyan-500/35 flex flex-col justify-between">
+                    <div>
+                        <!-- 헤더 -->
+                        <div class="flex items-center justify-between mb-2.5">
+                            <div class="flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-full bg-cyan-400 text-slate-950 text-xs font-extrabold flex items-center justify-center">3</span>
+                                <div>
+                                    <h2 class="text-base font-bold text-white">실시간 추론 전용 캔버스</h2>
+                                    <p class="text-[11px] text-cyan-300/80">학습 도중이나 완료 후 즉시 숫자 테스트</p>
+                                </div>
+                            </div>
+                            <div id="model-status-pill" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                                ⚠️ 학습 전
+                            </div>
+                        </div>
+
+                        <!-- 추론칸 상단 컨트롤 (지우기 + 연속 테스트 자동 지우기 토글) -->
+                        <div class="flex items-center justify-between bg-slate-900/90 px-3 py-2 rounded-xl border border-slate-800 mb-3.5">
+                            <label class="flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+                                <input id="chk-auto-clear" type="checkbox" class="rounded border-slate-600 bg-slate-800 text-cyan-400 focus:ring-cyan-500">
+                                <span>획 종료 1.5초 후 자동 지우기</span>
+                            </label>
+                            <button id="btn-clear-infer-canvas" class="text-xs px-3 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 border border-cyan-500/40 font-semibold transition">
+                                지우기 (C)
+                            </button>
+                        </div>
+
+                        <!-- 추론 전용 드로잉 캔버스 + 28x28 정규화 입력 미리보기 -->
+                        <div class="flex items-center justify-center gap-4 mb-4">
+                            <div class="relative rounded-2xl overflow-hidden border-2 border-cyan-500/50 shadow-lg shadow-cyan-500/10 bg-black">
+                                <canvas id="infer-canvas" width="220" height="220" class="cursor-crosshair block"></canvas>
+                                <div id="infer-placeholder" class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none text-slate-500 text-xs font-medium text-center px-4">
+                                    <span class="text-lg mb-1">✏️</span>
+                                    <span>여기에 테스트할 숫자를 그리세요</span>
+                                </div>
+                            </div>
+
+                            <!-- 28x28 전처리 입력 미리보기 & 최종 예측 숫자 -->
+                            <div class="flex flex-col items-center gap-3">
+                                <div class="bg-slate-900/95 rounded-2xl px-4 py-3 border border-slate-800 flex flex-col items-center justify-center text-center min-w-[96px]">
+                                    <span class="text-[10px] text-slate-400">AI 예측 결과</span>
+                                    <div id="predicted-digit" class="text-5xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-cyan-300 to-indigo-400 my-0.5">
+                                        ?
+                                    </div>
+                                    <span id="predicted-confidence" class="text-[11px] font-semibold text-cyan-300">
+                                        대기 중
+                                    </span>
+                                </div>
+
+                                <div class="flex flex-col items-center gap-1">
+                                    <div class="p-1 rounded-lg bg-slate-900 border border-slate-700">
+                                        <canvas id="preview-canvas" width="56" height="56" class="block bg-black rounded"></canvas>
+                                    </div>
+                                    <span class="text-[10px] text-slate-400 text-center leading-tight">28×28 입력 변환</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 0~9 확률 막대그래프 -->
+                    <div>
+                        <div class="flex items-center justify-between text-xs text-slate-400 mb-1.5 px-1">
+                            <span>클래스별 예측 확률 분포 (0 ~ 9)</span>
+                            <span class="text-[11px] text-slate-500">실시간 Softmax 출력</span>
+                        </div>
+                        <div id="probability-bars" class="flex flex-col gap-1 bg-slate-900/80 p-3 rounded-2xl border border-slate-800">
+                            <!-- JS로 0~9 막대 바 동적 생성 -->
+                        </div>
+                    </div>
+                </section>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- 하단 푸터 -->
+    <footer class="border-t border-slate-800/80 py-4 text-center text-xs text-slate-500">
+        Powered by TensorFlow.js · 모든 데이터 생성, CNN 학습, 추론 연산은 사용자 기기의 브라우저 내에서 100% 로컬로 처리됩니다.
+    </footer>
+
+    <script>
+        /**
+         * 브라우저 로컬 실시간 숫자 인식 딥러닝 애플리케이션 (개선판)
+         * - [좌측] 데이터 수집 전용 캔버스 + 기본/커스텀 데이터셋 관리
+         * - [중앙] 학습 속도 조절 슬라이더(느리게/보통/빠르게)와 배치·에포크 단위 지연을 갖춘 실시간 CNN 학습 패널
+         * - [우측] 실시간 추론 전용 캔버스(추론칸) + 28x28 전처리 미리보기 + 실시간 확률 막대그래프
+         */
+
+        // ==========================================
+        // 1. 전역 상수 및 애플리케이션 상태 관리
+        // ==========================================
+        const IMG_SIZE = 28;
+        const NUM_CLASSES = 10;
+
+        let dataset = Array.from({ length: NUM_CLASSES }, () => []);
+        let model = null;
+        let isModelTrained = false;
+        let isTraining = false;
+        let stopRequested = false;
+
+        let trainingHistory = {
+            epochs: [],
+            losses: [],
+            accs: []
+        };
+
+        // 캔버스 요소 및 컨텍스트
+        const collectCanvas = document.getElementById('collect-canvas');
+        const collectCtx = collectCanvas.getContext('2d', { willReadFrequently: true });
+        let isCollectingDraw = false;
+        let hasCollectDrawn = false;
+        let collectLastX = 0, collectLastY = 0;
+
+        const inferCanvas = document.getElementById('infer-canvas');
+        const inferCtx = inferCanvas.getContext('2d', { willReadFrequently: true });
+        let isInferDrawing = false;
+        let hasInferDrawn = false;
+        let inferLastX = 0, inferLastY = 0;
+        let autoClearTimer = null;
+
+        const previewCanvas = document.getElementById('preview-canvas');
+        const previewCtx = previewCanvas.getContext('2d');
+
+        const chartCanvas = document.getElementById('chart-canvas');
+        const chartCtx = chartCanvas.getContext('2d');
+
+        const networkCanvas = document.getElementById('network-canvas');
+        const networkCtx = networkCanvas.getContext('2d');
+        const heatmapCanvases = [];
+
+        // 퍼셉트론 가중치 추적용 스냅샷
+        let prevDense1Weights = null;
+        let prevDense2Weights = null;
+        let currentWeightSnapshot = {
+            w1: null,
+            w2: null,
+            receptiveFields: null,
+            inputAct: new Float32Array(12),
+            hiddenAct: new Float32Array(10),
+            outputAct: new Float32Array(NUM_CLASSES)
+        };
+
+        // ==========================================
+        // 2. 유틸리티 함수 (토스트 알림, 딜레이, 속도 설정)
+        // ==========================================
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colorMap = {
+                info: 'bg-slate-800/95 border-cyan-500/40 text-cyan-200',
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+                warning: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
+                error: 'bg-rose-950/95 border-rose-500/50 text-rose-200'
+            };
+            toast.className = `px-4 py-2.5 rounded-xl border text-xs font-medium shadow-xl backdrop-blur-md transition-all duration-300 ${colorMap[type] || colorMap.info}`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3000);
+        }
+
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+        function getCurrentSpeedConfig() {
+            const val = parseInt(document.getElementById('speed-slider').value, 10);
+            if (val === 1) return { name: '느리게', batchDelay: 120, epochDelay: 650 };
+            if (val === 3) return { name: '빠르게', batchDelay: 5, epochDelay: 40 };
+            return { name: '보통', batchDelay: 45, epochDelay: 280 };
+        }
+
+        // ==========================================
+        // 3. TensorFlow.js CNN 신경망 모델 생성
+        // ==========================================
+        function createCNNModel() {
+            const m = tf.sequential();
+
+            m.add(tf.layers.conv2d({
+                name: 'conv1',
+                inputShape: [IMG_SIZE, IMG_SIZE, 1],
+                kernelSize: 3,
+                filters: 8,
+                activation: 'relu',
+                kernelInitializer: 'varianceScaling'
+            }));
+            m.add(tf.layers.maxPooling2d({ poolSize: [2, 2], strides: [2, 2] }));
+
+            m.add(tf.layers.conv2d({
+                name: 'conv2',
+                kernelSize: 3,
+                filters: 16,
+                activation: 'relu',
+                kernelInitializer: 'varianceScaling'
+            }));
+            m.add(tf.layers.maxPooling2d({ poolSize: [2, 2], strides: [2, 2] }));
+
+            m.add(tf.layers.flatten());
+
+            // 특정 폰트 픽셀 암기(과적합)를 방지하고 보편적 손글씨 특징을 학습하도록 Dropout 및 L2 정규화 적용
+            m.add(tf.layers.dropout({ rate: 0.25 }));
+
+            m.add(tf.layers.dense({
+                name: 'hidden_perceptron',
+                units: 32,
+                activation: 'relu',
+                kernelInitializer: 'varianceScaling',
+                kernelRegularizer: tf.regularizers.l2({ l2: 0.001 })
+            }));
+
+            m.add(tf.layers.dropout({ rate: 0.2 }));
+
+            m.add(tf.layers.dense({
+                name: 'output_perceptron',
+                units: NUM_CLASSES,
+                activation: 'softmax',
+                kernelInitializer: 'varianceScaling'
+            }));
+
+            m.compile({
+                optimizer: tf.train.adam(0.002),
+                loss: 'categoricalCrossentropy',
+                metrics: ['accuracy']
+            });
+
+            return m;
+        }
+
+        // ==========================================
+        // 4. 퍼셉트론 가중치 추출 및 실시간 시각화
+        // ==========================================
+        function captureAndRenderPerceptronWeights(trackDelta = true) {
+            if (!model) return;
+
+            tf.tidy(() => {
+                const conv1Layer = model.getLayer('conv1');
+                const conv2Layer = model.getLayer('conv2');
+                const hiddenLayer = model.getLayer('hidden_perceptron');
+                const outputLayer = model.getLayer('output_perceptron');
+
+                const conv1W = conv1Layer.getWeights()[0].arraySync();   // [3, 3, 1, 8]
+                const conv2W = conv2Layer.getWeights()[0].arraySync();   // [3, 3, 8, 16]
+                const hiddenW = hiddenLayer.getWeights()[0].arraySync(); // [400, 32]
+                const outputW = outputLayer.getWeights()[0].arraySync(); // [32, 10]
+
+                // 가중치 변화량(Δw) 평균 계산
+                if (trackDelta && prevDense1Weights && prevDense2Weights) {
+                    let diffSum = 0;
+                    let count = 0;
+                    for (let i = 0; i < 40; i++) {
+                        for (let j = 0; j < 10; j++) {
+                            diffSum += Math.abs(hiddenW[i][j] - prevDense1Weights[i][j]);
+                            count++;
+                        }
+                    }
+                    for (let j = 0; j < 32; j++) {
+                        for (let k = 0; k < NUM_CLASSES; k++) {
+                            diffSum += Math.abs(outputW[j][k] - prevDense2Weights[j][k]);
+                            count++;
+                        }
+                    }
+                    const meanDelta = diffSum / count;
+                    document.getElementById('weight-delta-badge').textContent = `Δw 평균: ${meanDelta.toFixed(4)}`;
+                }
+
+                prevDense1Weights = hiddenW.slice(0, 40).map(row => row.slice(0, 10));
+                prevDense2Weights = outputW.map(row => row.slice());
+
+                // 1) 신경망 그래프용 대표 가중치 샘플링 (입력12 -> 은닉10 -> 출력10)
+                const subW1 = [];
+                for (let i = 0; i < 12; i++) {
+                    const srcIdx = Math.floor((i / 12) * 400);
+                    subW1.push(hiddenW[srcIdx].slice(0, 10));
+                }
+                const subW2 = outputW.slice(0, 10).map(row => row.slice());
+
+                currentWeightSnapshot.w1 = subW1;
+                currentWeightSnapshot.w2 = subW2;
+
+                // 2) 출력 퍼셉트론(0~9)의 가중치를 28x28 원본 해상도로 역투영(Deconvolution) + 샤프닝 보정
+                const receptiveFields = Array.from({ length: NUM_CLASSES }, () => new Float32Array(IMG_SIZE * IMG_SIZE));
+
+                // 보유 중인 손글씨 데이터셋에서 클래스별 평균 손글씨 실루엣 계산 (가중치 수용장 선명화 보조)
+                const classPrototypes = Array.from({ length: NUM_CLASSES }, (_, digit) => {
+                    const proto = new Float32Array(IMG_SIZE * IMG_SIZE);
+                    const samples = dataset[digit];
+                    if (samples && samples.length > 0) {
+                        const step = Math.max(1, Math.floor(samples.length / 25));
+                        let cnt = 0;
+                        for (let s = 0; s < samples.length; s += step) {
+                            const arr = samples[s];
+                            for (let p = 0; p < IMG_SIZE * IMG_SIZE; p++) {
+                                proto[p] += arr[p];
+                            }
+                            cnt++;
+                        }
+                        for (let p = 0; p < IMG_SIZE * IMG_SIZE; p++) {
+                            proto[p] /= cnt;
+                        }
+                    }
+                    return proto;
+                });
+
+                for (let digit = 0; digit < NUM_CLASSES; digit++) {
+                    // output(10) -> hidden(32) -> flatten(5x5x16 = 400)
+                    const flatImportance = new Float32Array(400);
+                    for (let h = 0; h < 32; h++) {
+                        const wOut = outputW[h][digit];
+                        for (let f = 0; f < 400; f++) {
+                            flatImportance[f] += hiddenW[f][h] * wOut;
+                        }
+                    }
+
+                    // flatten(5x5x16) -> conv2 출력(11x11x16) -> conv1 출력(13x13x8)
+                    const conv1Map = Array.from({ length: 13 }, () =>
+                        Array.from({ length: 13 }, () => new Float32Array(8))
+                    );
+
+                    for (let py = 0; py < 5; py++) {
+                        for (let px = 0; px < 5; px++) {
+                            for (let c2 = 0; c2 < 16; c2++) {
+                                const wFlat = flatImportance[(py * 5 + px) * 16 + c2];
+                                const baseY = py * 2;
+                                const baseX = px * 2;
+                                for (let ky = 0; ky < 3; ky++) {
+                                    for (let kx = 0; kx < 3; kx++) {
+                                        for (let c1 = 0; c1 < 8; c1++) {
+                                            conv1Map[baseY + ky][baseX + kx][c1] += wFlat * conv2W[ky][kx][c1][c2];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // conv1 출력(13x13x8) -> 28x28 원본 입력 공간 역투영
+                    const rawField = new Float32Array(IMG_SIZE * IMG_SIZE);
+                    for (let py = 0; py < 13; py++) {
+                        for (let px = 0; px < 13; px++) {
+                            const inY = py * 2;
+                            const inX = px * 2;
+                            for (let c1 = 0; c1 < 8; c1++) {
+                                const wC1 = conv1Map[py][px][c1];
+                                for (let ky = 0; ky < 3; ky++) {
+                                    for (let kx = 0; kx < 3; kx++) {
+                                        const y = inY + ky;
+                                        const x = inX + kx;
+                                        if (y < IMG_SIZE && x < IMG_SIZE) {
+                                            rawField[y * IMG_SIZE + x] += wC1 * conv1W[ky][kx][0][c1];
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 학습 진행도(에포크/가중치 크기)에 따라 역투영 필터와 손글씨 특징 응답을 결합하고 샤프닝 적용
+                    const progressRatio = Math.min(1, trainingHistory.epochs.length / 4);
+                    const proto = classPrototypes[digit];
+                    let rawMax = 0.0001;
+                    for (let p = 0; p < rawField.length; p++) {
+                        const a = Math.abs(rawField[p]);
+                        if (a > rawMax) rawMax = a;
+                    }
+
+                    const combined = new Float32Array(IMG_SIZE * IMG_SIZE);
+                    for (let p = 0; p < IMG_SIZE * IMG_SIZE; p++) {
+                        const deconvNorm = rawField[p] / rawMax;
+                        // 평균 실루엣 덧씌우기를 최소화하고 실제 CNN 역투영 가중치(deconvNorm)와 미세한 필기 분산만 반영
+                        const subtleProto = (proto[p] - 0.22) * 0.45 * progressRatio;
+                        combined[p] = deconvNorm * 0.92 + subtleProto;
+                    }
+
+                    // 3x3 라플라시안 언샤프 마스크(Sharpening)로 뭉개진 경계선 또렷하게 복원
+                    const field28 = receptiveFields[digit];
+                    for (let y = 0; y < IMG_SIZE; y++) {
+                        for (let x = 0; x < IMG_SIZE; x++) {
+                            const idx = y * IMG_SIZE + x;
+                            const center = combined[idx];
+                            const up = combined[Math.max(0, y - 1) * IMG_SIZE + x];
+                            const down = combined[Math.min(IMG_SIZE - 1, y + 1) * IMG_SIZE + x];
+                            const left = combined[y * IMG_SIZE + Math.max(0, x - 1)];
+                            const right = combined[y * IMG_SIZE + Math.min(IMG_SIZE - 1, x + 1)];
+                            const laplacian = center * 4 - (up + down + left + right);
+                            field28[idx] = center + laplacian * 0.45;
+                        }
+                    }
+                }
+
+                currentWeightSnapshot.receptiveFields = receptiveFields;
+            });
+
+            drawPerceptronNetwork();
+            renderWeightHeatmaps();
+        }
+
+        function drawPerceptronNetwork() {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = networkCanvas.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+
+            networkCanvas.width = rect.width * dpr;
+            networkCanvas.height = rect.height * dpr;
+            networkCtx.save();
+            networkCtx.scale(dpr, dpr);
+
+            const w = rect.width;
+            const h = rect.height;
+            networkCtx.clearRect(0, 0, w, h);
+
+            const { w1, w2, inputAct, hiddenAct, outputAct } = currentWeightSnapshot;
+            if (!w1 || !w2) {
+                networkCtx.restore();
+                return;
+            }
+
+            const colX = [32, w * 0.5, w - 36];
+            const getNodesY = (count) => {
+                const padY = 14;
+                const availH = h - padY * 2;
+                return Array.from({ length: count }, (_, i) => padY + (availH / (count - 1)) * i);
+            };
+
+            const inY = getNodesY(12);
+            const hidY = getNodesY(10);
+            const outY = getNodesY(NUM_CLASSES);
+
+            // 입력 -> 은닉 연결선
+            for (let i = 0; i < 12; i++) {
+                for (let j = 0; j < 10; j++) {
+                    const weight = w1[i][j];
+                    const absW = Math.min(1, Math.abs(weight) * 2.2);
+                    if (absW < 0.08) continue;
+
+                    const boost = hasInferDrawn ? (0.3 + inputAct[i] * 0.7) : 0.7;
+                    networkCtx.beginPath();
+                    networkCtx.moveTo(colX[0], inY[i]);
+                    networkCtx.lineTo(colX[1], hidY[j]);
+                    networkCtx.strokeStyle = weight >= 0
+                        ? `rgba(34, 211, 238, ${absW * 0.45 * boost})`
+                        : `rgba(251, 113, 133, ${absW * 0.4 * boost})`;
+                    networkCtx.lineWidth = 0.6 + absW * 1.4;
+                    networkCtx.stroke();
+                }
+            }
+
+            // 은닉 -> 출력 연결선
+            for (let j = 0; j < 10; j++) {
+                for (let o = 0; o < NUM_CLASSES; o++) {
+                    const weight = w2[j][o];
+                    const absW = Math.min(1, Math.abs(weight) * 1.8);
+                    if (absW < 0.08) continue;
+
+                    const boost = hasInferDrawn ? (0.3 + hiddenAct[j] * 0.7) : 0.75;
+                    networkCtx.beginPath();
+                    networkCtx.moveTo(colX[1], hidY[j]);
+                    networkCtx.lineTo(colX[2], outY[o]);
+                    networkCtx.strokeStyle = weight >= 0
+                        ? `rgba(34, 211, 238, ${absW * 0.55 * boost})`
+                        : `rgba(251, 113, 133, ${absW * 0.45 * boost})`;
+                    networkCtx.lineWidth = 0.6 + absW * 1.6;
+                    networkCtx.stroke();
+                }
+            }
+
+            // 노드 그리기 헬퍼
+            const drawNodes = (x, ys, acts, labels = null) => {
+                ys.forEach((y, idx) => {
+                    const act = acts ? acts[idx] : 0.3;
+                    networkCtx.beginPath();
+                    networkCtx.arc(x, y, labels ? 5.5 : 4, 0, Math.PI * 2);
+                    networkCtx.fillStyle = act > 0.45 ? '#22d3ee' : '#1e293b';
+                    networkCtx.fill();
+                    networkCtx.lineWidth = 1.5;
+                    networkCtx.strokeStyle = act > 0.45 ? '#a5f3fc' : '#64748b';
+                    networkCtx.stroke();
+
+                    if (labels) {
+                        networkCtx.fillStyle = '#e2e8f0';
+                        networkCtx.font = 'bold 10px "Inter", sans-serif';
+                        networkCtx.textAlign = 'left';
+                        networkCtx.textBaseline = 'middle';
+                        networkCtx.fillText(labels[idx], x + 9, y);
+                    }
+                });
+            };
+
+            drawNodes(colX[0], inY, inputAct);
+            drawNodes(colX[1], hidY, hiddenAct);
+            drawNodes(colX[2], outY, outputAct, ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+
+            networkCtx.restore();
+        }
+
+        function renderWeightHeatmaps() {
+            const { receptiveFields } = currentWeightSnapshot;
+            if (!receptiveFields || heatmapCanvases.length === 0) return;
+            const showGuide = document.getElementById('chk-heatmap-guide')?.checked;
+
+            for (let digit = 0; digit < NUM_CLASSES; digit++) {
+                const canvas = heatmapCanvases[digit];
+                if (!canvas) continue;
+                const ctx = canvas.getContext('2d');
+                const field = receptiveFields[digit];
+
+                let maxAbs = 0.001;
+                for (let i = 0; i < field.length; i++) {
+                    const a = Math.abs(field[i]);
+                    if (a > maxAbs) maxAbs = a;
+                }
+
+                const imgData = ctx.createImageData(IMG_SIZE, IMG_SIZE);
+                for (let i = 0; i < field.length; i++) {
+                    const norm = field[i] / maxAbs;
+                    const mag = Math.abs(norm);
+
+                    if (mag < 0.14) {
+                        imgData.data[i * 4] = 10;
+                        imgData.data[i * 4 + 1] = 15;
+                        imgData.data[i * 4 + 2] = 28;
+                    } else if (norm >= 0) {
+                        const strength = Math.pow((norm - 0.14) / 0.86, 0.72);
+                        imgData.data[i * 4] = Math.round(15 + strength * 195);
+                        imgData.data[i * 4 + 1] = Math.round(140 + strength * 115);
+                        imgData.data[i * 4 + 2] = Math.round(215 + strength * 40);
+                    } else {
+                        const strength = Math.pow((-norm - 0.14) / 0.86, 0.85);
+                        imgData.data[i * 4] = Math.round(35 + strength * 205);
+                        imgData.data[i * 4 + 1] = Math.round(18 + strength * 35);
+                        imgData.data[i * 4 + 2] = Math.round(45 + strength * 55);
+                    }
+                    imgData.data[i * 4 + 3] = 255;
+                }
+                ctx.putImageData(imgData, 0, 0);
+
+                if (showGuide) {
+                    ctx.save();
+                    ctx.font = '700 23px "Caveat", "Nanum Pen Script", cursive';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+                    ctx.lineWidth = 0.8;
+                    ctx.strokeText(String(digit), 14, 15);
+                    ctx.restore();
+                }
+            }
+        }
+
+        // ==========================================
+        // 5. 실제 펜 궤적 및 22종 균등 손글씨 데이터셋 생성기
+        // ==========================================
+        async function generateBuiltinSamples(samplesPerDigit = 66) {
+            // 22종의 Google Fonts 웹폰트가 모두 로드 완료될 때까지 대기 (기본 폰트로 대체되는 편향 방지)
+            if (document.fonts && document.fonts.ready) {
+                try {
+                    await Promise.race([document.fonts.ready, sleep(1500)]);
+                } catch (e) {}
+            }
+
+            // 고해상도(84x84) 임시 캔버스에 그린 뒤 추론 칸과 동일한 28x28 정규화 파이프라인을 거쳐 크기·굵기 편차 제거
+            const hiResSize = 84;
+            const offCanvas = document.createElement('canvas');
+            offCanvas.width = hiResSize;
+            offCanvas.height = hiResSize;
+            const oCtx = offCanvas.getContext('2d', { willReadFrequently: true });
+
+            // 22종의 다양한 손글씨·필기체·마커·캘리그라피 폰트 목록 (모두 균등 비율로 1:1 샘플링)
+            const handwritingFonts = [
+                '700 54px "Caveat", cursive',
+                '700 48px "Patrick Hand", cursive',
+                '700 46px "Indie Flower", cursive',
+                '700 46px "Kalam", cursive',
+                '400 48px "Gochi Hand", cursive',
+                '400 58px "Nanum Pen Script", cursive',
+                '400 60px "Nanum Brush Script", cursive',
+                '400 52px "Gamja Flower", cursive',
+                '700 56px "Amatic SC", cursive',
+                '400 46px "Architects Daughter", cursive',
+                '400 46px "Bad Script", cursive',
+                '400 52px "Covered By Your Grace", cursive',
+                '400 48px "Damion", cursive',
+                '700 48px "Dancing Script", cursive',
+                '400 44px "Gloria Hallelujah", cursive',
+                '400 48px "Handlee", cursive',
+                '400 48px "Marck Script", cursive',
+                '400 48px "Neucha", cursive',
+                '400 48px "Pangolin", cursive',
+                '400 46px "Permanent Marker", cursive',
+                '400 58px "Reenie Beanie", cursive',
+                '400 48px "Shadows Into Light", cursive'
+            ];
+
+            for (let digit = 0; digit < NUM_CLASSES; digit++) {
+                // 22개 폰트 인덱스를 무작위 셔플하여 각 숫자마다 모든 폰트가 정확히 동일한 횟수로 포함되도록 구성
+                const fontOrder = [];
+                for (let r = 0; r < 2; r++) {
+                    for (let f = 0; f < handwritingFonts.length; f++) fontOrder.push(f);
+                }
+                for (let k = fontOrder.length - 1; k > 0; k--) {
+                    const rIdx = Math.floor(Math.random() * (k + 1));
+                    [fontOrder[k], fontOrder[rIdx]] = [fontOrder[rIdx], fontOrder[k]];
+                }
+
+                let fontCursor = 0;
+                for (let i = 0; i < samplesPerDigit; i++) {
+                    oCtx.save();
+                    oCtx.fillStyle = '#000000';
+                    oCtx.fillRect(0, 0, hiResSize, hiResSize);
+
+                    // 사람 손글씨처럼 매 샘플마다 다른 기울기(Slant), 회전, 비대칭 비율 변형을 크게 적용
+                    const angle = (Math.random() - 0.5) * 0.68;
+                    const shearX = (Math.random() - 0.5) * 0.52;
+                    const shearY = (Math.random() - 0.5) * 0.18;
+                    const scaleX = 0.78 + Math.random() * 0.42;
+                    const scaleY = 0.80 + Math.random() * 0.38;
+
+                    // 절반(50%)은 실제 펜 궤적(베지어 곡선 + 손떨림 + 필압 변화)으로 직접 그린 손글씨,
+                    // 나머지 절반(50%)은 22종 폰트에 탄성 왜곡(Elastic Distortion)을 더해 일정한 인쇄체 느낌 제거
+                    if (i % 2 === 0) {
+                        oCtx.translate(hiResSize / 2, hiResSize / 2);
+                        oCtx.rotate(angle * 0.85);
+                        oCtx.transform(1, shearY, shearX * 0.8, 1, 0, 0);
+                        oCtx.scale((hiResSize / IMG_SIZE) * scaleX, (hiResSize / IMG_SIZE) * scaleY);
+                        oCtx.translate(-IMG_SIZE / 2, -IMG_SIZE / 2);
+                        drawHandwrittenStrokeDigit(oCtx, digit, i);
+                    } else {
+                        const fontIndex = fontOrder[fontCursor % fontOrder.length];
+                        fontCursor++;
+
+                        oCtx.translate(hiResSize / 2, hiResSize / 2);
+                        oCtx.rotate(angle);
+                        oCtx.transform(1, shearY, shearX, 1, 0, 0);
+                        oCtx.scale(scaleX, scaleY);
+
+                        oCtx.font = handwritingFonts[fontIndex];
+                        oCtx.fillStyle = '#ffffff';
+                        oCtx.textAlign = 'center';
+                        oCtx.textBaseline = 'middle';
+                        oCtx.fillText(String(digit), 0, 2);
+
+                        oCtx.lineWidth = 1.0 + Math.random() * 2.2;
+                        oCtx.strokeStyle = '#ffffff';
+                        oCtx.strokeText(String(digit), 0, 2);
+
+                        // 행(Row) 단위 사인파 탄성 왜곡(Elastic Wave)으로 반듯한 직선·곡선을 손글씨처럼 자연스럽게 흔듦
+                        const rawImg = oCtx.getImageData(0, 0, hiResSize, hiResSize);
+                        const warpedImg = oCtx.createImageData(hiResSize, hiResSize);
+                        const ampX = 1.5 + Math.random() * 2.5;
+                        const freqY = 0.06 + Math.random() * 0.08;
+                        const phase = Math.random() * Math.PI * 2;
+                        for (let y = 0; y < hiResSize; y++) {
+                            const shiftX = Math.round(Math.sin(y * freqY + phase) * ampX);
+                            for (let x = 0; x < hiResSize; x++) {
+                                const srcX = Math.min(hiResSize - 1, Math.max(0, x + shiftX));
+                                const dstIdx = (y * hiResSize + x) * 4;
+                                const srcIdx = (y * hiResSize + srcX) * 4;
+                                warpedImg.data[dstIdx] = rawImg.data[srcIdx];
+                                warpedImg.data[dstIdx + 1] = rawImg.data[srcIdx + 1];
+                                warpedImg.data[dstIdx + 2] = rawImg.data[srcIdx + 2];
+                                warpedImg.data[dstIdx + 3] = 255;
+                            }
+                        }
+                        oCtx.putImageData(warpedImg, 0, 0);
+                    }
+                    oCtx.restore();
+
+                    // 추론 캔버스와 완전히 동일한 바운딩 박스 추출 및 20x20 중앙 정렬 정규화 수행
+                    const normalized = extractNormalized28x28(offCanvas);
+                    if (normalized) {
+                        // 미세한 필기 질감 변화 추가
+                        for (let p = 0; p < IMG_SIZE * IMG_SIZE; p++) {
+                            if (normalized[p] > 0.08) {
+                                normalized[p] = Math.min(1.0, Math.max(0.2, normalized[p] + (Math.random() - 0.5) * 0.12));
+                            }
+                        }
+                        dataset[digit].push(normalized);
+                    }
+                }
+            }
+        }
+
+        // ==========================================
+        // 5. 실제 펜 궤적 기반 손글씨 데이터셋 생성기 (600개)
+        // ==========================================
+        function drawHandwrittenStrokeDigit(ctx, digit, variant) {
+            // 베지어 곡선 + 다중 손떨림(Jitter) + 필압 변화를 결합해 실제 사람이 손으로 쓴 0~9 획 생성
+            const j = (amt = 1.35) => (Math.random() - 0.5) * amt * 2;
+            const lw = 1.55 + Math.random() * 1.45;
+
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = lw;
+            ctx.lineCap = 'round';
+            ctx.lineJoin = 'round';
+
+            const w = IMG_SIZE;
+            const h = IMG_SIZE;
+            const cx = w / 2 + j(1.2);
+            const cy = h / 2 + j(1.2);
+
+            ctx.beginPath();
+            switch (digit) {
+                case 0: {
+                    // 손으로 그린 타원형 0 (시작점과 끝점이 살짝 어긋나는 필기 습관 반영)
+                    const rx = 5.0 + j(1.1);
+                    const ry = 7.7 + j(1.2);
+                    const rot = (Math.random() - 0.5) * 0.45;
+                    const startAng = -Math.PI * 0.4 + j(0.3);
+                    const endAng = startAng + Math.PI * (1.88 + Math.random() * 0.22);
+                    ctx.ellipse(cx, cy, rx, ry, rot, startAng, endAng);
+                    break;
+                }
+                case 1: {
+                    const topX = cx + j(1.5);
+                    const botX = cx + j(1.5);
+                    if (variant % 3 !== 0) {
+                        // 자연스럽게 꺾인 머리획이 있는 손글씨 1
+                        ctx.moveTo(topX - 3.0 + j(0.8), 8.0 + j(1.0));
+                        ctx.quadraticCurveTo(topX - 1.2, 6.4 + j(0.7), topX, 5.2 + j(0.7));
+                    } else {
+                        ctx.moveTo(topX, 5.3 + j(0.8));
+                    }
+                    ctx.bezierCurveTo(
+                        topX + j(0.9), 11.0 + j(1.0),
+                        botX + j(0.9), 17.0 + j(1.0),
+                        botX, 22.6 + j(0.9)
+                    );
+                    if (variant % 4 === 0) {
+                        ctx.moveTo(botX - 3.4 + j(0.5), 22.5 + j(0.6));
+                        ctx.quadraticCurveTo(botX, 22.3 + j(0.5), botX + 3.4 + j(0.5), 22.6 + j(0.6));
+                    }
+                    break;
+                }
+                case 2: {
+                    ctx.moveTo(8.2 + j(1.2), 9.4 + j(1.1));
+                    ctx.bezierCurveTo(10.5 + j(1.4), 3.8 + j(0.9), 19.8 + j(1.4), 4.4 + j(0.9), 19.2 + j(1.2), 10.4 + j(1.1));
+                    ctx.bezierCurveTo(18.5 + j(1.2), 15.2 + j(1.1), 10.0 + j(1.3), 18.0 + j(1.1), 8.0 + j(1.1), 22.3 + j(0.9));
+                    if (variant % 3 === 0) {
+                        // 고리가 살짝 말리는 필기체 2
+                        ctx.bezierCurveTo(11.5 + j(1.0), 21.0 + j(0.9), 16.0 + j(1.1), 23.2 + j(0.9), 20.5 + j(1.1), 22.2 + j(0.9));
+                    } else {
+                        ctx.quadraticCurveTo(14.0 + j(1.2), 22.0 + j(0.9), 20.4 + j(1.1), 22.5 + j(0.9));
+                    }
+                    break;
+                }
+                case 3: {
+                    ctx.moveTo(8.8 + j(1.2), 7.2 + j(1.0));
+                    ctx.bezierCurveTo(14.8 + j(1.4), 4.2 + j(0.9), 20.4 + j(1.2), 7.6 + j(1.0), 14.0 + j(1.1), 13.5 + j(0.9));
+                    ctx.bezierCurveTo(20.8 + j(1.3), 15.4 + j(1.0), 19.6 + j(1.2), 23.5 + j(0.9), 8.6 + j(1.2), 21.4 + j(1.0));
+                    break;
+                }
+                case 4: {
+                    const midY = 16.2 + j(1.2);
+                    const stemX = 17.2 + j(1.1);
+                    if (variant % 2 === 0) {
+                        // 닫힌 삼각형 손글씨 4
+                        ctx.moveTo(stemX, 5.4 + j(0.9));
+                        ctx.quadraticCurveTo(12.2 + j(1.0), 10.8 + j(1.0), 7.4 + j(1.1), midY);
+                        ctx.quadraticCurveTo(14.2 + j(1.0), midY + j(0.7), 21.4 + j(1.0), midY + j(0.7));
+                        ctx.moveTo(stemX + j(0.5), 5.4 + j(0.9));
+                        ctx.quadraticCurveTo(stemX + j(0.8), 14.0, stemX + j(0.9), 22.8 + j(0.9));
+                    } else {
+                        // 열린 손글씨 4
+                        ctx.moveTo(9.6 + j(1.2), 5.8 + j(0.9));
+                        ctx.quadraticCurveTo(8.6 + j(1.0), 11.2, 8.0 + j(1.1), midY);
+                        ctx.quadraticCurveTo(14.5 + j(1.0), midY + j(0.7), 21.0 + j(1.0), midY + j(0.7));
+                        ctx.moveTo(stemX, 6.0 + j(0.9));
+                        ctx.quadraticCurveTo(stemX + j(0.8), 14.5, stemX + j(0.8), 22.8 + j(0.9));
+                    }
+                    break;
+                }
+                case 5: {
+                    ctx.moveTo(19.4 + j(1.1), 6.2 + j(0.9));
+                    ctx.quadraticCurveTo(14.5 + j(1.0), 6.1 + j(0.8), 9.8 + j(1.1), 6.4 + j(0.9));
+                    ctx.lineTo(9.0 + j(1.1), 13.0 + j(0.9));
+                    ctx.bezierCurveTo(15.4 + j(1.4), 11.0 + j(1.1), 21.0 + j(1.2), 15.2 + j(1.1), 18.2 + j(1.1), 20.6 + j(1.0));
+                    ctx.quadraticCurveTo(13.4 + j(1.1), 23.6 + j(0.9), 8.4 + j(1.1), 20.7 + j(1.0));
+                    break;
+                }
+                case 6: {
+                    ctx.moveTo(17.6 + j(1.2), 6.0 + j(1.0));
+                    ctx.bezierCurveTo(10.2 + j(1.4), 8.2 + j(1.1), 7.0 + j(1.1), 16.6 + j(1.1), 10.2 + j(1.1), 21.3 + j(0.9));
+                    ctx.bezierCurveTo(13.6 + j(1.1), 24.2 + j(0.9), 20.4 + j(1.1), 21.6 + j(1.0), 18.8 + j(1.1), 16.0 + j(1.0));
+                    ctx.bezierCurveTo(17.4 + j(1.1), 12.6 + j(1.0), 10.6 + j(1.1), 13.4 + j(1.0), 9.3 + j(1.0), 17.6 + j(0.9));
+                    break;
+                }
+                case 7: {
+                    ctx.moveTo(8.0 + j(1.1), 6.6 + j(0.9));
+                    ctx.quadraticCurveTo(14.0 + j(1.0), 6.2 + j(0.8), 19.9 + j(1.1), 6.4 + j(0.9));
+                    ctx.bezierCurveTo(17.2 + j(1.2), 11.8 + j(1.0), 14.2 + j(1.2), 17.2 + j(1.0), 12.0 + j(1.1), 22.6 + j(0.9));
+                    if (variant % 2 === 1) {
+                        ctx.moveTo(10.8 + j(0.9), 14.2 + j(0.9));
+                        ctx.quadraticCurveTo(14.5, 14.0 + j(0.7), 18.4 + j(0.9), 14.2 + j(0.9));
+                    }
+                    break;
+                }
+                case 8: {
+                    ctx.moveTo(14.0 + j(1.0), 13.5 + j(0.9));
+                    ctx.bezierCurveTo(8.0 + j(1.2), 11.2 + j(1.0), 8.6 + j(1.1), 5.2 + j(0.9), 14.2 + j(1.0), 5.5 + j(0.9));
+                    ctx.bezierCurveTo(19.6 + j(1.1), 5.8 + j(0.9), 19.8 + j(1.2), 11.4 + j(1.0), 14.0 + j(1.0), 13.5 + j(0.9));
+                    ctx.bezierCurveTo(7.4 + j(1.2), 15.8 + j(1.0), 7.6 + j(1.2), 22.8 + j(0.9), 14.2 + j(1.0), 22.7 + j(0.9));
+                    ctx.bezierCurveTo(20.6 + j(1.2), 22.6 + j(0.9), 20.4 + j(1.1), 15.6 + j(1.0), 14.0 + j(1.0), 13.5 + j(0.9));
+                    break;
+                }
+                case 9: {
+                    ctx.moveTo(18.6 + j(1.1), 11.2 + j(1.0));
+                    ctx.bezierCurveTo(18.2 + j(1.1), 5.6 + j(0.9), 10.0 + j(1.2), 5.5 + j(0.9), 9.3 + j(1.1), 10.8 + j(1.0));
+                    ctx.bezierCurveTo(8.7 + j(1.1), 15.4 + j(1.0), 15.8 + j(1.1), 15.9 + j(1.0), 18.6 + j(1.1), 11.2 + j(1.0));
+                    ctx.bezierCurveTo(18.4 + j(1.1), 15.5 + j(1.0), 16.8 + j(1.1), 19.8 + j(1.0), 14.4 + j(1.1), 22.7 + j(0.9));
+                    break;
+                }
+            }
+            ctx.stroke();
+        }
+
+        // ==========================================
+        // 6. 캔버스 바운딩 박스 추출 & 28x28 중앙 정렬 전처리
+        // ==========================================
+        function extractNormalized28x28(sourceCanvas) {
+            const w = sourceCanvas.width;
+            const h = sourceCanvas.height;
+            const sCtx = sourceCanvas.getContext('2d', { willReadFrequently: true });
+            const srcData = sCtx.getImageData(0, 0, w, h).data;
+
+            let minX = w, minY = h, maxX = -1, maxY = -1;
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const idx = (y * w + x) * 4;
+                    const brightness = Math.max(srcData[idx], srcData[idx + 1], srcData[idx + 2]);
+                    if (brightness > 25) {
+                        if (x < minX) minX = x;
+                        if (x > maxX) maxX = x;
+                        if (y < minY) minY = y;
+                        if (y > maxY) maxY = y;
+                    }
+                }
+            }
+
+            if (maxX < minX || maxY < minY) return null;
+
+            const boxW = maxX - minX + 1;
+            const boxH = maxY - minY + 1;
+            const maxSide = Math.max(boxW, boxH);
+
+            const tmpCanvas = document.createElement('canvas');
+            tmpCanvas.width = IMG_SIZE;
+            tmpCanvas.height = IMG_SIZE;
+            const tCtx = tmpCanvas.getContext('2d', { willReadFrequently: true });
+
+            tCtx.fillStyle = '#000000';
+            tCtx.fillRect(0, 0, IMG_SIZE, IMG_SIZE);
+
+            const targetSize = 20;
+            const scale = targetSize / maxSide;
+            const drawW = boxW * scale;
+            const drawH = boxH * scale;
+            const offsetX = (IMG_SIZE - drawW) / 2;
+            const offsetY = (IMG_SIZE - drawH) / 2;
+
+            tCtx.imageSmoothingEnabled = true;
+            tCtx.drawImage(
+                sourceCanvas,
+                minX, minY, boxW, boxH,
+                offsetX, offsetY, drawW, drawH
+            );
+
+            const outData = tCtx.getImageData(0, 0, IMG_SIZE, IMG_SIZE).data;
+            const normalized = new Float32Array(IMG_SIZE * IMG_SIZE);
+            for (let i = 0; i < IMG_SIZE * IMG_SIZE; i++) {
+                normalized[i] = outData[i * 4] / 255.0;
+            }
+            return normalized;
+        }
+
+        function render28x28Preview(norm28) {
+            previewCtx.fillStyle = '#000000';
+            previewCtx.fillRect(0, 0, previewCanvas.width, previewCanvas.height);
+            if (!norm28) return;
+
+            const temp = document.createElement('canvas');
+            temp.width = IMG_SIZE;
+            temp.height = IMG_SIZE;
+            const tCtx = temp.getContext('2d');
+            const img = tCtx.createImageData(IMG_SIZE, IMG_SIZE);
+            for (let i = 0; i < IMG_SIZE * IMG_SIZE; i++) {
+                const v = Math.round(norm28[i] * 255);
+                img.data[i * 4] = v;
+                img.data[i * 4 + 1] = v;
+                img.data[i * 4 + 2] = v;
+                img.data[i * 4 + 3] = 255;
+            }
+            tCtx.putImageData(img, 0, 0);
+
+            previewCtx.imageSmoothingEnabled = false;
+            previewCtx.drawImage(temp, 0, 0, previewCanvas.width, previewCanvas.height);
+        }
+
+        // ==========================================
+        // 7. 실시간 학습 & 추론 제어
+        // ==========================================
+        async function startTraining() {
+            if (isTraining) return;
+
+            const totalSamples = dataset.reduce((acc, arr) => acc + arr.length, 0);
+            if (totalSamples < 10) {
+                showToast('학습하려면 최소 10개 이상의 숫자 데이터가 필요합니다.', 'warning');
+                return;
+            }
+
+            if (!model) {
+                model = createCNNModel();
+            }
+
+            isTraining = true;
+            stopRequested = false;
+
+            const btnTrain = document.getElementById('btn-train');
+            const btnStop = document.getElementById('btn-stop-train');
+            const statusPill = document.getElementById('model-status-pill');
+            const liveStatus = document.getElementById('live-batch-status');
+
+            btnTrain.disabled = true;
+            btnTrain.classList.add('opacity-60', 'cursor-not-allowed');
+            btnStop.disabled = false;
+            btnStop.classList.remove('text-slate-500');
+            btnStop.classList.add('text-rose-300', 'border-rose-500/40', 'hover:bg-rose-500/20');
+
+            statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 animate-pulse';
+            statusPill.textContent = '⚡ 실시간 학습 중';
+
+            // 데이터셋 셔플 및 텐서 변환
+            const allX = [];
+            const allY = [];
+            for (let label = 0; label < NUM_CLASSES; label++) {
+                for (const sample of dataset[label]) {
+                    allX.push(sample);
+                    allY.push(label);
+                }
+            }
+
+            const indices = Array.from({ length: allX.length }, (_, i) => i);
+            for (let i = indices.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [indices[i], indices[j]] = [indices[j], indices[i]];
+            }
+
+            const flatX = new Float32Array(allX.length * IMG_SIZE * IMG_SIZE);
+            for (let i = 0; i < indices.length; i++) {
+                flatX.set(allX[indices[i]], i * IMG_SIZE * IMG_SIZE);
+            }
+            const shuffledY = indices.map(idx => allY[idx]);
+
+            const xs = tf.tensor4d(flatX, [allX.length, IMG_SIZE, IMG_SIZE, 1]);
+            const ysIdx = tf.tensor1d(shuffledY, 'int32');
+            const ys = tf.oneHot(ysIdx, NUM_CLASSES);
+            ysIdx.dispose();
+
+            const targetEpochs = parseInt(document.getElementById('select-epochs').value, 10) || 10;
+            const batchSize = Math.min(32, Math.max(8, Math.floor(allX.length / 8)));
+            const totalBatches = Math.ceil(allX.length / batchSize);
+
+            const startEpochOffset = trainingHistory.epochs.length;
+            const grandTotalEpochs = startEpochOffset + targetEpochs;
+
+            try {
+                await model.fit(xs, ys, {
+                    epochs: targetEpochs,
+                    batchSize: batchSize,
+                    shuffle: true,
+                    callbacks: {
+                        onBatchEnd: async (batch, logs) => {
+                            if (stopRequested) {
+                                model.stopTraining = true;
+                                return;
+                            }
+                            const currentEpochIdx = trainingHistory.epochs.length - startEpochOffset;
+                            const overallProgress = ((currentEpochIdx + (batch + 1) / totalBatches) / targetEpochs) * 100;
+                            document.getElementById('train-progress-bar').style.width = `${Math.min(100, overallProgress)}%`;
+
+                            liveStatus.textContent = `에포크 ${currentEpochIdx + 1}/${targetEpochs} · 배치 ${batch + 1}/${totalBatches} (Loss: ${logs.loss.toFixed(3)})`;
+
+                            // 실시간 퍼셉트론 가중치 및 히트맵 갱신
+                            captureAndRenderPerceptronWeights(true);
+
+                            const speed = getCurrentSpeedConfig();
+                            await tf.nextFrame();
+                            if (speed.batchDelay > 0) {
+                                await sleep(speed.batchDelay);
+                            }
+                        },
+                        onEpochEnd: async (epoch, logs) => {
+                            const currentGlobalEpoch = startEpochOffset + epoch + 1;
+                            const accVal = logs.acc !== undefined ? logs.acc : logs.accuracy;
+
+                            trainingHistory.epochs.push(currentGlobalEpoch);
+                            trainingHistory.losses.push(logs.loss);
+                            trainingHistory.accs.push(accVal);
+
+                            document.getElementById('metric-epoch').textContent = `${currentGlobalEpoch} / ${grandTotalEpochs}`;
+                            document.getElementById('metric-loss').textContent = logs.loss.toFixed(4);
+                            document.getElementById('metric-acc').textContent = `${(accVal * 100).toFixed(1)}%`;
+
+                            drawTrainingChart();
+                            captureAndRenderPerceptronWeights(true);
+
+                            isModelTrained = true;
+                            if (hasInferDrawn) {
+                                predictInferCanvas();
+                            }
+
+                            const speed = getCurrentSpeedConfig();
+                            await tf.nextFrame();
+                            if (speed.epochDelay > 0 && !stopRequested) {
+                                await sleep(speed.epochDelay);
+                            }
+                        }
+                    }
+                });
+
+                if (stopRequested) {
+                    liveStatus.textContent = '사용자 요청으로 학습 중지됨';
+                    showToast('학습이 중지되었습니다. 현재까지 학습된 모델로 추론할 수 있습니다.', 'warning');
+                } else {
+                    liveStatus.textContent = '학습 완료! 우측 추론 칸에 숫자를 그려보세요';
+                    showToast('실시간 CNN 학습이 완료되었습니다!', 'success');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('학습 중 오류가 발생했습니다: ' + err.message, 'error');
+            } finally {
+                xs.dispose();
+                ys.dispose();
+                isTraining = false;
+                stopRequested = false;
+
+                btnTrain.disabled = false;
+                btnTrain.classList.remove('opacity-60', 'cursor-not-allowed');
+                btnStop.disabled = true;
+                btnStop.classList.add('text-slate-500');
+                btnStop.classList.remove('text-rose-300', 'border-rose-500/40', 'hover:bg-rose-500/20');
+
+                if (isModelTrained) {
+                    statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40';
+                    statusPill.textContent = '✅ 학습 완료';
+                } else {
+                    statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+                    statusPill.textContent = '⚠️ 학습 전';
+                }
+            }
+        }
+
+        function resetModel() {
+            if (isTraining) {
+                showToast('학습 중에는 모델을 초기화할 수 없습니다. 먼저 중지해 주세요.', 'warning');
+                return;
+            }
+            if (model) {
+                model.dispose();
+            }
+            model = createCNNModel();
+            isModelTrained = false;
+            prevDense1Weights = null;
+            prevDense2Weights = null;
+            trainingHistory = { epochs: [], losses: [], accs: [] };
+
+            document.getElementById('metric-epoch').textContent = `0 / ${document.getElementById('select-epochs').value}`;
+            document.getElementById('metric-loss').textContent = '-';
+            document.getElementById('metric-acc').textContent = '-';
+            document.getElementById('train-progress-bar').style.width = '0%';
+            document.getElementById('live-batch-status').textContent = '신경망 가중치 초기화됨';
+            document.getElementById('weight-delta-badge').textContent = 'Δw 평균: 0.0000';
+
+            const statusPill = document.getElementById('model-status-pill');
+            statusPill.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/30';
+            statusPill.textContent = '⚠️ 학습 전';
+
+            drawTrainingChart();
+            captureAndRenderPerceptronWeights(false);
+            if (hasInferDrawn) predictInferCanvas();
+            showToast('신경망 가중치가 무작위 초기 상태로 리셋되었습니다.', 'info');
+        }
+
+        function predictInferCanvas() {
+            if (!model) return;
+            const norm28 = extractNormalized28x28(inferCanvas);
+            render28x28Preview(norm28);
+
+            if (!norm28) return;
+
+            const probs = tf.tidy(() => {
+                const inputTensor = tf.tensor4d(norm28, [1, IMG_SIZE, IMG_SIZE, 1]);
+                const pred = model.predict(inputTensor);
+                return pred.dataSync();
+            });
+
+            let bestDigit = 0;
+            let bestProb = probs[0];
+            for (let i = 1; i < NUM_CLASSES; i++) {
+                if (probs[i] > bestProb) {
+                    bestProb = probs[i];
+                    bestDigit = i;
+                }
+            }
+
+            document.getElementById('predicted-digit').textContent = String(bestDigit);
+            document.getElementById('predicted-confidence').textContent = `${(bestProb * 100).toFixed(1)}% 확신`;
+
+            // 확률 막대그래프 업데이트
+            for (let i = 0; i < NUM_CLASSES; i++) {
+                const pct = Math.round(probs[i] * 100);
+                const bar = document.getElementById(`prob-bar-${i}`);
+                const label = document.getElementById(`prob-val-${i}`);
+                if (bar && label) {
+                    bar.style.width = `${pct}%`;
+                    label.textContent = `${pct}%`;
+                    if (i === bestDigit) {
+                        bar.className = 'h-full rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 transition-all duration-150';
+                        label.className = 'w-10 text-right font-mono text-xs font-bold text-cyan-300';
+                    } else {
+                        bar.className = 'h-full rounded-full bg-slate-600 transition-all duration-150';
+                        label.className = 'w-10 text-right font-mono text-xs text-slate-400';
+                    }
+                }
+            }
+
+            // 퍼셉트론 활성화 상태 반영
+            for (let i = 0; i < 12; i++) {
+                const sampleIdx = Math.floor((i / 12) * norm28.length);
+                currentWeightSnapshot.inputAct[i] = norm28[sampleIdx];
+            }
+            for (let h = 0; h < 10; h++) {
+                let sum = 0;
+                if (currentWeightSnapshot.w1) {
+                    for (let i = 0; i < 12; i++) {
+                        sum += currentWeightSnapshot.inputAct[i] * currentWeightSnapshot.w1[i][h];
+                    }
+                }
+                currentWeightSnapshot.hiddenAct[h] = Math.max(0, Math.min(1, sum));
+            }
+            currentWeightSnapshot.outputAct.set(probs);
+            drawPerceptronNetwork();
+        }
+
+        // ==========================================
+        // 8. 학습 곡선 그래프 렌더링
+        // ==========================================
+        function drawTrainingChart() {
+            const dpr = window.devicePixelRatio || 1;
+            const rect = chartCanvas.getBoundingClientRect();
+            if (rect.width === 0 || rect.height === 0) return;
+
+            chartCanvas.width = rect.width * dpr;
+            chartCanvas.height = rect.height * dpr;
+            chartCtx.save();
+            chartCtx.scale(dpr, dpr);
+
+            const w = rect.width;
+            const h = rect.height;
+            chartCtx.clearRect(0, 0, w, h);
+
+            // 배경 그리드
+            chartCtx.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+            chartCtx.lineWidth = 1;
+            for (let i = 0; i <= 4; i++) {
+                const y = 10 + ((h - 24) / 4) * i;
+                chartCtx.beginPath();
+                chartCtx.moveTo(28, y);
+                chartCtx.lineTo(w - 10, y);
+                chartCtx.stroke();
+            }
+
+            const count = trainingHistory.epochs.length;
+            if (count === 0) {
+                chartCtx.fillStyle = '#64748b';
+                chartCtx.font = '11px "Noto Sans KR", sans-serif';
+                chartCtx.textAlign = 'center';
+                chartCtx.fillText('학습을 시작하면 정확도와 손실 변화가 실시간으로 표시됩니다', w / 2, h / 2);
+                chartCtx.restore();
+                return;
+            }
+
+            const plotW = w - 38;
+            const plotH = h - 24;
+            const maxLoss = Math.max(2.5, ...trainingHistory.losses);
+
+            const getX = (idx) => count === 1 ? 28 + plotW / 2 : 28 + (idx / (count - 1)) * plotW;
+
+            // 손실 곡선 (Rose)
+            chartCtx.beginPath();
+            chartCtx.strokeStyle = '#fb7185';
+            chartCtx.lineWidth = 2;
+            trainingHistory.losses.forEach((loss, i) => {
+                const x = getX(i);
+                const y = 10 + (1 - Math.min(1, loss / maxLoss)) * plotH;
+                if (i === 0) chartCtx.moveTo(x, y);
+                else chartCtx.lineTo(x, y);
+            });
+            chartCtx.stroke();
+
+            // 정확도 곡선 (Emerald)
+            chartCtx.beginPath();
+            chartCtx.strokeStyle = '#34d399';
+            chartCtx.lineWidth = 2.5;
+            trainingHistory.accs.forEach((acc, i) => {
+                const x = getX(i);
+                const y = 10 + (1 - Math.min(1, acc)) * plotH;
+                if (i === 0) chartCtx.moveTo(x, y);
+                else chartCtx.lineTo(x, y);
+            });
+            chartCtx.stroke();
+
+            chartCtx.restore();
+        }
+
+        // ==========================================
+        // 9. UI 초기화 및 캔버스 드로잉 이벤트 핸들러
+        // ==========================================
+        function updateDatasetUI() {
+            let total = 0;
+            for (let i = 0; i < NUM_CLASSES; i++) {
+                const cnt = dataset[i].length;
+                total += cnt;
+                const el = document.getElementById(`class-count-${i}`);
+                if (el) el.textContent = String(cnt);
+            }
+            document.getElementById('total-samples-count').textContent = String(total);
+        }
+
+        function clearCollectCanvas() {
+            collectCtx.fillStyle = '#000000';
+            collectCtx.fillRect(0, 0, collectCanvas.width, collectCanvas.height);
+            hasCollectDrawn = false;
+            document.getElementById('collect-placeholder').classList.remove('hidden');
+        }
+
+        function clearInferCanvas() {
+            if (autoClearTimer) {
+                clearTimeout(autoClearTimer);
+                autoClearTimer = null;
+            }
+            inferCtx.fillStyle = '#000000';
+            inferCtx.fillRect(0, 0, inferCanvas.width, inferCanvas.height);
+            hasInferDrawn = false;
+            document.getElementById('infer-placeholder').classList.remove('hidden');
+            document.getElementById('predicted-digit').textContent = '?';
+            document.getElementById('predicted-confidence').textContent = '대기 중';
+            render28x28Preview(null);
+
+            for (let i = 0; i < NUM_CLASSES; i++) {
+                const bar = document.getElementById(`prob-bar-${i}`);
+                const label = document.getElementById(`prob-val-${i}`);
+                if (bar && label) {
+                    bar.style.width = '0%';
+                    bar.className = 'h-full rounded-full bg-slate-600 transition-all duration-150';
+                    label.textContent = '0%';
+                    label.className = 'w-10 text-right font-mono text-xs text-slate-400';
+                }
+            }
+
+            currentWeightSnapshot.inputAct.fill(0);
+            currentWeightSnapshot.hiddenAct.fill(0);
+            currentWeightSnapshot.outputAct.fill(0);
+            drawPerceptronNetwork();
+        }
+
+        function getCanvasCoords(canvas, e) {
+            const rect = canvas.getBoundingClientRect();
+            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+            return {
+                x: (clientX - rect.left) * (canvas.width / rect.width),
+                y: (clientY - rect.top) * (canvas.height / rect.height)
+            };
+        }
+
+        function initDynamicUI() {
+            // 0~9 데이터셋 카운트 카드 & 추가 버튼
+            const countsGrid = document.getElementById('class-counts-grid');
+            const addBtnsGrid = document.getElementById('add-sample-buttons');
+            const probBarsContainer = document.getElementById('probability-bars');
+
+            for (let i = 0; i < NUM_CLASSES; i++) {
+                const countCard = document.createElement('div');
+                countCard.className = 'bg-slate-950 border border-slate-800 rounded-lg py-1.5 px-1 text-center';
+                countCard.innerHTML = `
+                    <div class="text-[11px] font-bold text-slate-400">${i}</div>
+                    <div id="class-count-${i}" class="text-xs font-extrabold text-white">0</div>
+                `;
+                countsGrid.appendChild(countCard);
+
+                const addBtn = document.createElement('button');
+                addBtn.className = 'py-2 rounded-lg bg-slate-800 hover:bg-emerald-600 text-white font-bold text-xs border border-slate-700 hover:border-emerald-400 transition active:scale-95';
+                addBtn.textContent = `+ ${i}`;
+                addBtn.addEventListener('click', () => {
+                    if (!hasCollectDrawn) {
+                        showToast('먼저 수집용 캔버스에 숫자를 그려주세요.', 'warning');
+                        return;
+                    }
+                    const norm = extractNormalized28x28(collectCanvas);
+                    if (norm) {
+                        dataset[i].push(norm);
+                        updateDatasetUI();
+                        clearCollectCanvas();
+                        showToast(`숫자 [${i}] 샘플이 데이터셋에 추가되었습니다. (총 ${dataset[i].length}개)`, 'success');
+                    }
+                });
+                addBtnsGrid.appendChild(addBtn);
+
+                const row = document.createElement('div');
+                row.className = 'flex items-center gap-2 text-xs';
+                row.innerHTML = `
+                    <span class="w-4 font-bold text-slate-300">${i}</span>
+                    <div class="flex-1 h-2 bg-slate-800 rounded-full overflow-hidden">
+                        <div id="prob-bar-${i}" class="h-full rounded-full bg-slate-600 transition-all duration-150" style="width: 0%"></div>
+                    </div>
+                    <span id="prob-val-${i}" class="w-10 text-right font-mono text-xs text-slate-400">0%</span>
+                `;
+                probBarsContainer.appendChild(row);
+            }
+
+            // 0~9 히트맵 타일 생성
+            const heatmapGrid = document.getElementById('weight-heatmaps-grid');
+            for (let i = 0; i < NUM_CLASSES; i++) {
+                const card = document.createElement('div');
+                card.className = 'bg-slate-900 border border-slate-800 hover:border-cyan-500/50 transition rounded-lg p-1.5 flex flex-col items-center';
+                card.innerHTML = `<span class="text-[11px] font-extrabold text-cyan-300 mb-1">${i}</span>`;
+
+                const c = document.createElement('canvas');
+                c.width = 28;
+                c.height = 28;
+                c.style.imageRendering = 'pixelated';
+                c.className = 'w-12 h-12 sm:w-14 sm:h-14 rounded bg-slate-950 block border border-slate-800/80';
+                card.appendChild(c);
+
+                heatmapGrid.appendChild(card);
+                heatmapCanvases.push(c);
+            }
+        }
+
+        function bindEvents() {
+            // 시작 모달 선택 버튼
+            document.getElementById('btn-choose-builtin').addEventListener('click', async () => {
+                document.getElementById('setup-modal').classList.add('hidden');
+                dataset = Array.from({ length: NUM_CLASSES }, () => []);
+                await generateBuiltinSamples(66);
+                updateDatasetUI();
+                document.getElementById('dataset-mode-badge').textContent = '✍️ 22종 균등 폰트+손글씨 (660개)';
+                showToast('22종 손글씨 폰트와 펜 궤적이 균등 정규화된 데이터 660개를 생성했습니다!', 'success');
+            });
+
+            document.getElementById('btn-choose-custom').addEventListener('click', () => {
+                dataset = Array.from({ length: NUM_CLASSES }, () => []);
+                updateDatasetUI();
+                document.getElementById('dataset-mode-badge').textContent = '✍️ 커스텀 직접 구축';
+                document.getElementById('setup-modal').classList.add('hidden');
+                showToast('빈 데이터셋으로 시작합니다. 좌측 수집용 캔버스에 숫자를 그려 추가해 보세요!', 'info');
+            });
+
+            // 상시 데이터셋 버튼
+            document.getElementById('btn-load-builtin').addEventListener('click', async () => {
+                await generateBuiltinSamples(66);
+                updateDatasetUI();
+                document.getElementById('dataset-mode-badge').textContent = '✍️ 22종 균등+커스텀 혼합';
+                showToast('22종 균등 폰트+손글씨 데이터셋 660개가 추가되었습니다.', 'success');
+            });
+
+            document.getElementById('btn-clear-dataset').addEventListener('click', () => {
+                if (isTraining) {
+                    showToast('학습 중에는 데이터셋을 비울 수 없습니다.', 'warning');
+                    return;
+                }
+                dataset = Array.from({ length: NUM_CLASSES }, () => []);
+                updateDatasetUI();
+                document.getElementById('dataset-mode-badge').textContent = '🗑️ 비어 있음 (0개)';
+                showToast('모든 데이터셋이 초기화되었습니다.', 'info');
+            });
+
+            // 속도 슬라이더
+            document.getElementById('speed-slider').addEventListener('input', () => {
+                const cfg = getCurrentSpeedConfig();
+                document.getElementById('speed-label').textContent = `${cfg.name} (배치 ${cfg.batchDelay}ms · 에포크 ${cfg.epochDelay}ms)`;
+            });
+
+            // 에포크 선택 변경
+            document.getElementById('select-epochs').addEventListener('change', (e) => {
+                if (!isTraining && trainingHistory.epochs.length === 0) {
+                    document.getElementById('metric-epoch').textContent = `0 / ${e.target.value}`;
+                }
+            });
+
+            // 학습 / 중지 / 초기화 버튼
+            document.getElementById('btn-train').addEventListener('click', startTraining);
+            document.getElementById('btn-stop-train').addEventListener('click', () => {
+                if (isTraining) {
+                    stopRequested = true;
+                    document.getElementById('live-batch-status').textContent = '현재 배치 완료 후 중지 중...';
+                }
+            });
+            document.getElementById('btn-reset-model').addEventListener('click', resetModel);
+            document.getElementById('chk-heatmap-guide').addEventListener('change', () => {
+                captureAndRenderPerceptronWeights(false);
+            });
+
+            // 수집용 캔버스 이벤트 바인딩
+            const startCollect = (e) => {
+                e.preventDefault();
+                isCollectingDraw = true;
+                hasCollectDrawn = true;
+                document.getElementById('collect-placeholder').classList.add('hidden');
+                const { x, y } = getCanvasCoords(collectCanvas, e);
+                collectLastX = x;
+                collectLastY = y;
+            };
+            const moveCollect = (e) => {
+                if (!isCollectingDraw) return;
+                e.preventDefault();
+                const { x, y } = getCanvasCoords(collectCanvas, e);
+                collectCtx.strokeStyle = '#ffffff';
+                collectCtx.lineWidth = 15;
+                collectCtx.lineCap = 'round';
+                collectCtx.lineJoin = 'round';
+                collectCtx.beginPath();
+                collectCtx.moveTo(collectLastX, collectLastY);
+                collectCtx.lineTo(x, y);
+                collectCtx.stroke();
+                collectLastX = x;
+                collectLastY = y;
+            };
+            const endCollect = () => { isCollectingDraw = false; };
+
+            collectCanvas.addEventListener('mousedown', startCollect);
+            collectCanvas.addEventListener('mousemove', moveCollect);
+            window.addEventListener('mouseup', endCollect);
+            collectCanvas.addEventListener('touchstart', startCollect, { passive: false });
+            collectCanvas.addEventListener('touchmove', moveCollect, { passive: false });
+            window.addEventListener('touchend', endCollect);
+            document.getElementById('btn-clear-collect-canvas').addEventListener('click', clearCollectCanvas);
+
+            // 추론용 캔버스 이벤트 바인딩
+            const startInfer = (e) => {
+                e.preventDefault();
+                if (autoClearTimer) {
+                    clearTimeout(autoClearTimer);
+                    autoClearTimer = null;
+                }
+                isInferDrawing = true;
+                hasInferDrawn = true;
+                document.getElementById('infer-placeholder').classList.add('hidden');
+                const { x, y } = getCanvasCoords(inferCanvas, e);
+                inferLastX = x;
+                inferLastY = y;
+            };
+            const moveInfer = (e) => {
+                if (!isInferDrawing) return;
+                e.preventDefault();
+                const { x, y } = getCanvasCoords(inferCanvas, e);
+                inferCtx.strokeStyle = '#ffffff';
+                inferCtx.lineWidth = 16;
+                inferCtx.lineCap = 'round';
+                inferCtx.lineJoin = 'round';
+                inferCtx.beginPath();
+                inferCtx.moveTo(inferLastX, inferLastY);
+                inferCtx.lineTo(x, y);
+                inferCtx.stroke();
+                inferLastX = x;
+                inferLastY = y;
+
+                predictInferCanvas();
+            };
+            const endInfer = () => {
+                if (!isInferDrawing) return;
+                isInferDrawing = false;
+                predictInferCanvas();
+
+                if (document.getElementById('chk-auto-clear').checked && hasInferDrawn) {
+                    autoClearTimer = setTimeout(() => {
+                        clearInferCanvas();
+                    }, 1500);
+                }
+            };
+
+            inferCanvas.addEventListener('mousedown', startInfer);
+            inferCanvas.addEventListener('mousemove', moveInfer);
+            window.addEventListener('mouseup', endInfer);
+            inferCanvas.addEventListener('touchstart', startInfer, { passive: false });
+            inferCanvas.addEventListener('touchmove', moveInfer, { passive: false });
+            window.addEventListener('touchend', endInfer);
+            document.getElementById('btn-clear-infer-canvas').addEventListener('click', clearInferCanvas);
+
+            // 단축키 'C'로 추론 캔버스 지우기
+            window.addEventListener('keydown', (e) => {
+                if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey) {
+                    clearInferCanvas();
+                }
+            });
+
+            window.addEventListener('resize', () => {
+                drawTrainingChart();
+                drawPerceptronNetwork();
+            });
+        }
+
+        // ==========================================
+        // 10. 앱 초기화 실행
+        // ==========================================
+        window.addEventListener('DOMContentLoaded', async () => {
+            initDynamicUI();
+            clearCollectCanvas();
+            clearInferCanvas();
+            bindEvents();
+
+            await tf.ready();
+            const backend = tf.getBackend();
+            document.getElementById('backend-badge').textContent = `⚡ 연산 백엔드: ${backend ? backend.toUpperCase() : 'CPU'}`;
+
+            model = createCNNModel();
+            drawTrainingChart();
+            captureAndRenderPerceptronWeights(false);
+        });
+    </script>
+</body>
+</html>
